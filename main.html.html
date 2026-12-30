@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cubo 3D & Planificação — Recurso Interativo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --cube-size: 190px;
+      --cube-half: 95px;
+      --net-size: 76px;
+    }
+
+    @media (max-width: 640px) {
+      :root {
+        --cube-size: 156px;
+        --cube-half: 78px;
+        --net-size: 64px;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      /* Padrão sutil de caderno pontilhado */
+      background-image: radial-gradient(#cbd5e1 1.25px, transparent 1.25px);
+      background-size: 20px 20px;
+      color: #0f172a;
+      margin: 0;
+      min-height: 100vh;
+    }
+
+    /* =========================================
+       ESTILOS DAS CORES DAS FACES (COM CONTRASTE)
+       ========================================= */
+    .face-visual {
+      transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Cinza (padrão - inspirado no caderno pontilhado com borda/etiqueta lilás) */
+    .face-color-gray {
+      background-color: #bdbdc2;
+      border: 2.5px solid #c056e3;
+      color: #a22fd1;
+    }
+
+    /* Branco */
+    .face-color-white {
+      background-color: #ffffff;
+      border: 2.5px solid #94a3b8;
+      color: #1e293b;
+    }
+
+    /* Preto */
+    .face-color-black {
+      background-color: #18181b;
+      border: 2.5px solid #52525b;
+      color: #f8fafc;
+    }
+
+    /* Vermelho */
+    .face-color-red {
+      background-color: #dc2626;
+      border: 2.5px solid #991b1b;
+      color: #ffffff;
+    }
+
+    /* Ocultar etiquetas quando o professor desativar */
+    .hide-labels .face-label {
+      opacity: 0;
+      transform: scale(0.85);
+    }
+
+    .face-label {
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      pointer-events: none;
+    }
+
+    /* =========================================
+       CUBO PLANIFICADO (GRADE 3x4 EM CRUZ)
+       ========================================= */
+    .net-grid {
+      display: grid;
+      grid-template-columns: repeat(3, var(--net-size));
+      grid-template-rows: repeat(4, var(--net-size));
+      gap: 0px;
+      justify-content: center;
+      align-content: center;
+    }
+
+    .net-face {
+      width: var(--net-size);
+      height: var(--net-size);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+      font-size: 1.35rem;
+      margin: -1px 0 0 -1px; /* Evita bordas duplas grossas entre faces adjacentes */
+    }
+
+    .net-face:hover,
+    .net-face.is-hovered {
+      z-index: 10;
+      box-shadow: 0 0 0 3px #6366f1, 0 8px 20px rgba(99, 102, 241, 0.25);
+      transform: scale(1.04);
+    }
+
+    /* Posicionamento exato na grade 3x4 */
+    .net-F6 { grid-row: 1; grid-column: 2; }
+    .net-F3 { grid-row: 2; grid-column: 1; }
+    .net-F1 { grid-row: 2; grid-column: 2; }
+    .net-F4 { grid-row: 2; grid-column: 3; }
+    .net-F5 { grid-row: 3; grid-column: 2; }
+    .net-F2 { grid-row: 4; grid-column: 2; }
+
+    /* =========================================
+       PALCO E CUBO 3D
+       ========================================= */
+    .cube-stage {
+      width: 100%;
+      height: 360px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 950px;
+      touch-action: none; /* Permite arrastar livremente no touch sem rolar a página */
+      cursor: grab;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .cube-stage:active {
+      cursor: grabbing;
+    }
+
+    .cube-3d {
+      width: var(--cube-size);
+      height: var(--cube-size);
+      position: relative;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    .cube-face {
+      position: absolute;
+      inset: 0;
+      width: var(--cube-size);
+      height: var(--cube-size);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.2rem;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      cursor: pointer;
+    }
+
+    /* Sombra interna sutil nas faces 3D para profundidade sem distorcer as cores */
+    .cube-face::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.08);
+      transition: box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+
+    .cube-face.is-hovered::after {
+      box-shadow: inset 0 0 0 5px #6366f1, inset 0 0 24px rgba(99, 102, 241, 0.28);
+    }
+
+    /* Dobragem exata para trás a partir de F1 (etiquetas externas) */
+    .cube-F1 { transform: translateZ(var(--cube-half)); }
+    .cube-F2 { transform: rotateY(180deg) translateZ(var(--cube-half)); }
+    .cube-F3 { transform: rotateY(-90deg) translateZ(var(--cube-half)); }
+    .cube-F4 { transform: rotateY(90deg) translateZ(var(--cube-half)); }
+    .cube-F6 { transform: rotateX(90deg) translateZ(var(--cube-half)); }
+    .cube-F5 { transform: rotateX(-90deg) translateZ(var(--cube-half)); }
+
+    /* Botão de pincel ativo */
+    .brush-btn.active {
+      ring: 2px;
+      box-shadow: 0 0 0 3px #4f46e5, 0 4px 12px rgba(79, 70, 229, 0.22);
+      transform: translateY(-1px);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Cabeçalho e Barra de Ferramentas -->
+  <header class="w-full max-w-6xl mx-auto px-4 pt-5 pb-3">
+    <div class="bg-white/90 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-sm p-4 sm:p-5">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+
+        <!-- Título -->
+        <div>
+          <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+            Cubo 3D e Planificação
+          </h1>
+          <p class="text-sm text-slate-500 mt-0.5">
+            Clique em qualquer face para pintar. Arraste o cubo 3D para girar livremente.
+          </p>
+        </div>
+
+        <!-- Controles de Cor (Paleta de Pincel) -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 mr-1 hidden sm:inline">
+            Pincel:
+          </span>
+
+          <!-- Branco -->
+          <button
+            type="button"
+            data-brush="white"
+            class="brush-btn flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm hover:bg-slate-50 transition-all cursor-pointer"
+            title="Pincel Branco (Tecla B ou 1)"
+          >
+            <span class="w-4 h-4 rounded-full bg-white border-2 border-slate-400 inline-block"></span>
+            <span>Branco</span>
+            <kbd class="hidden md:inline text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono">B</kbd>
+          </button>
+
+          <!-- Preto -->
+          <button
+            type="button"
+            data-brush="black"
+            class="brush-btn flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm hover:bg-slate-50 transition-all cursor-pointer"
+            title="Pincel Preto (Tecla P ou 2)"
+          >
+            <span class="w-4 h-4 rounded-full bg-zinc-900 border border-zinc-600 inline-block"></span>
+            <span>Preto</span>
+            <kbd class="hidden md:inline text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono">P</kbd>
+          </button>
+
+          <!-- Vermelho -->
+          <button
+            type="button"
+            data-brush="red"
+            class="brush-btn active flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm hover:bg-slate-50 transition-all cursor-pointer"
+            title="Pincel Vermelho (Tecla V ou 3)"
+          >
+            <span class="w-4 h-4 rounded-full bg-red-600 border border-red-800 inline-block"></span>
+            <span>Vermelho</span>
+            <kbd class="hidden md:inline text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono">V</kbd>
+          </button>
+
+          <!-- Cinza (Limpar face) -->
+          <button
+            type="button"
+            data-brush="gray"
+            class="brush-btn flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm hover:bg-slate-50 transition-all cursor-pointer"
+            title="Voltar face para Cinza (Tecla C ou 0)"
+          >
+            <span class="w-4 h-4 rounded-full bg-[#bdbdc2] border-2 border-[#c056e3] inline-block"></span>
+            <span>Cinza</span>
+            <kbd class="hidden md:inline text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono">C</kbd>
+          </button>
+
+          <div class="h-6 w-px bg-slate-200 mx-1 hidden sm:block"></div>
+
+          <!-- Modo Alternar Cor ao Clicar -->
+          <button
+            type="button"
+            id="btn-cycle-mode"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 font-medium text-sm hover:bg-slate-100 transition-all cursor-pointer"
+            title="Ao ativar, cada clique alterna: Cinza → Branco → Preto → Vermelho → Cinza"
+            aria-pressed="false"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Alternar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra secundária discreta -->
+      <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none font-medium text-slate-700">
+            <input type="checkbox" id="toggle-labels" checked class="w-4 h-4 rounded accent-indigo-600 cursor-pointer" />
+            <span>Mostrar etiquetas (F1–F6)</span>
+          </label>
+          <span class="hidden sm:inline text-slate-300">|</span>
+          <span class="hidden sm:inline">Dica: clique com o botão direito em uma face para voltar ao cinza.</span>
+        </div>
+
+        <button
+          type="button"
+          id="btn-reset-colors"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+          <span>Resetar cores (Tudo cinza)</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Área Principal: Planificação (Esquerda) + Cubo 3D (Direita) -->
+  <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-3 grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+
+    <!-- Card 1: Cubo Planificado -->
+    <section class="bg-white/90 backdrop-blur-sm border border-slate-200/90 rounded-2xl shadow-sm p-5 flex flex-col">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-800">Cubo Planificado</h2>
+          <p class="text-xs text-slate-500">Vista aberta das 6 faces (F1 a F6)</p>
+        </div>
+        <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+          2D
+        </span>
+      </div>
+
+      <div class="flex-1 flex items-center justify-center py-4">
+        <div class="net-grid" id="net-container" aria-label="Planificação do cubo">
+          <!-- Linha 1, Coluna 2: F6 -->
+          <div class="net-face net-F6 face-visual face-color-gray" data-face="F6" role="button" tabindex="0" aria-label="Face F6">
+            <span class="face-label">F6</span>
+          </div>
+          <!-- Linha 2, Coluna 1: F3 -->
+          <div class="net-face net-F3 face-visual face-color-gray" data-face="F3" role="button" tabindex="0" aria-label="Face F3">
+            <span class="face-label">F3</span>
+          </div>
+          <!-- Linha 2, Coluna 2: F1 -->
+          <div class="net-face net-F1 face-visual face-color-gray" data-face="F1" role="button" tabindex="0" aria-label="Face F1">
+            <span class="face-label">F1</span>
+          </div>
+          <!-- Linha 2, Coluna 3: F4 -->
+          <div class="net-face net-F4 face-visual face-color-gray" data-face="F4" role="button" tabindex="0" aria-label="Face F4">
+            <span class="face-label">F4</span>
+          </div>
+          <!-- Linha 3, Coluna 2: F5 -->
+          <div class="net-face net-F5 face-visual face-color-gray" data-face="F5" role="button" tabindex="0" aria-label="Face F5">
+            <span class="face-label">F5</span>
+          </div>
+          <!-- Linha 4, Coluna 2: F2 -->
+          <div class="net-face net-F2 face-visual face-color-gray" data-face="F2" role="button" tabindex="0" aria-label="Face F2">
+            <span class="face-label">F2</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legenda de pares opostos discreta -->
+      <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slate-400">
+        <span>Opostas: <strong class="text-slate-600">F1 ↔ F2</strong></span>
+        <span>•</span>
+        <span><strong class="text-slate-600">F3 ↔ F4</strong></span>
+        <span>•</span>
+        <span><strong class="text-slate-600">F5 ↔ F6</strong></span>
+      </div>
+    </section>
+
+    <!-- Card 2: Cubo 3D Interativo -->
+    <section class="bg-white/90 backdrop-blur-sm border border-slate-200/90 rounded-2xl shadow-sm p-5 flex flex-col">
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-800">Cubo 3D</h2>
+          <p class="text-xs text-slate-500">Arraste para girar • Clique na face para pintar</p>
+        </div>
+        <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+          3D Interativo
+        </span>
+      </div>
+
+      <!-- Palco 3D -->
+      <div class="cube-stage flex-1" id="cube-stage">
+        <div class="cube-3d" id="cube-3d">
+          <div class="cube-face cube-F1 face-visual face-color-gray" data-face="F1">
+            <span class="face-label">F1</span>
+          </div>
+          <div class="cube-face cube-F2 face-visual face-color-gray" data-face="F2">
+            <span class="face-label">F2</span>
+          </div>
+          <div class="cube-face cube-F3 face-visual face-color-gray" data-face="F3">
+            <span class="face-label">F3</span>
+          </div>
+          <div class="cube-face cube-F4 face-visual face-color-gray" data-face="F4">
+            <span class="face-label">F4</span>
+          </div>
+          <div class="cube-face cube-F6 face-visual face-color-gray" data-face="F6">
+            <span class="face-label">F6</span>
+          </div>
+          <div class="cube-face cube-F5 face-visual face-color-gray" data-face="F5">
+            <span class="face-label">F5</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controles de Rotação 90° e Resetar Posição -->
+      <div class="mt-2 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5" role="group" aria-label="Controles de rotação de 90 graus">
+          <button type="button" id="rot-left" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer" title="Girar 90° para a esquerda (Seta Esquerda)">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+          </button>
+          <button type="button" id="rot-up" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer" title="Girar 90° para cima (Seta Cima)">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7" /></svg>
+          </button>
+          <button type="button" id="rot-down" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer" title="Girar 90° para baixo (Seta Baixo)">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+          </button>
+          <button type="button" id="rot-right" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer" title="Girar 90° para a direita (Seta Direita)">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+          </button>
+          <span class="text-xs text-slate-400 ml-1 hidden sm:inline">Girar 90° (ou setas)</span>
+        </div>
+
+        <button
+          type="button"
+          id="btn-reset-pos"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Resetar posição</span>
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================
+         1. ESTADO DAS CORES E SINCRONIZAÇÃO BIDIRECIONAL
+         ========================================================= */
+      const COLOR_CYCLE = ['gray', 'white', 'black', 'red'];
+      const COLOR_CLASSES = ['face-color-gray', 'face-color-white', 'face-color-black', 'face-color-red'];
+
+      const faceColors = {
+        F1: 'gray',
+        F2: 'gray',
+        F3: 'gray',
+        F4: 'gray',
+        F5: 'gray',
+        F6: 'gray'
+      };
+
+      let activeBrush = 'red'; // Cor inicial do pincel
+      let cycleMode = false;   // Se true, clicar alterna Cinza -> Branco -> Preto -> Vermelho -> Cinza
+
+      const brushButtons = document.querySelectorAll('.brush-btn');
+      const btnCycleMode = document.getElementById('btn-cycle-mode');
+      const btnResetColors = document.getElementById('btn-reset-colors');
+      const toggleLabels = document.getElementById('toggle-labels');
+
+      /**
+       * Atualiza a cor de uma face tanto na planificação quanto no cubo 3D.
+       */
+      function setFaceColor(faceId, color) {
+        if (!faceColors.hasOwnProperty(faceId)) return;
+        faceColors[faceId] = color;
+
+        const elements = document.querySelectorAll(`[data-face="${faceId}"]`);
+        elements.forEach((el) => {
+          el.classList.remove(...COLOR_CLASSES);
+          el.classList.add(`face-color-${color}`);
+        });
+      }
+
+      /**
+       * Aplica a ação de pintura ao clicar em uma face.
+       */
+      function handleFaceClick(faceId) {
+        if (cycleMode) {
+          const currentIdx = COLOR_CYCLE.indexOf(faceColors[faceId]);
+          const nextColor = COLOR_CYCLE[(currentIdx + 1) % COLOR_CYCLE.length];
+          setFaceColor(faceId, nextColor);
+        } else {
+          // Se já estiver com a cor do pincel (e não for cinza), clicar de novo volta para cinza
+          if (faceColors[faceId] === activeBrush && activeBrush !== 'gray') {
+            setFaceColor(faceId, 'gray');
+          } else {
+            setFaceColor(faceId, activeBrush);
+          }
+        }
+      }
+
+      /**
+       * Seleciona o pincel ativo e desativa o modo alternar.
+       */
+      function selectBrush(color) {
+        activeBrush = color;
+        cycleMode = false;
+        updateToolbarUI();
+      }
+
+      function updateToolbarUI() {
+        brushButtons.forEach((btn) => {
+          const isSelected = !cycleMode && btn.dataset.brush === activeBrush;
+          btn.classList.toggle('active', isSelected);
+        });
+
+        btnCycleMode.setAttribute('aria-pressed', String(cycleMode));
+        if (cycleMode) {
+          btnCycleMode.classList.add('bg-indigo-600', 'text-white', 'border-indigo-600', 'hover:bg-indigo-700');
+          btnCycleMode.classList.remove('bg-slate-50', 'text-slate-700', 'border-slate-300', 'hover:bg-slate-100');
+        } else {
+          btnCycleMode.classList.remove('bg-indigo-600', 'text-white', 'border-indigo-600', 'hover:bg-indigo-700');
+          btnCycleMode.classList.add('bg-slate-50', 'text-slate-700', 'border-slate-300', 'hover:bg-slate-100');
+        }
+      }
+
+      brushButtons.forEach((btn) => {
+        btn.addEventListener('click', () => selectBrush(btn.dataset.brush));
+      });
+
+      btnCycleMode.addEventListener('click', () => {
+        cycleMode = !cycleMode;
+        updateToolbarUI();
+      });
+
+      btnResetColors.addEventListener('click', () => {
+        Object.keys(faceColors).forEach((id) => setFaceColor(id, 'gray'));
+      });
+
+      toggleLabels.addEventListener('change', (e) => {
+        document.body.classList.toggle('hide-labels', !e.target.checked);
+      });
+
+      /* =========================================================
+         2. DESTAQUE SINCRONIZADO (HOVER) E CLIQUE NA PLANIFICAÇÃO
+         ========================================================= */
+      function setFaceHover(faceId, isHovered) {
+        const elements = document.querySelectorAll(`[data-face="${faceId}"]`);
+        elements.forEach((el) => el.classList.toggle('is-hovered', isHovered));
+      }
+
+      // Eventos nas faces da Planificação
+      document.querySelectorAll('.net-face').forEach((el) => {
+        const faceId = el.dataset.face;
+
+        el.addEventListener('click', () => handleFaceClick(faceId));
+
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleFaceClick(faceId);
+          }
+        });
+
+        // Botão direito volta para cinza
+        el.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          setFaceColor(faceId, 'gray');
+        });
+
+        el.addEventListener('mouseenter', () => setFaceHover(faceId, true));
+        el.addEventListener('mouseleave', () => setFaceHover(faceId, false));
+      });
+
+      // Hover e botão direito nas faces do Cubo 3D
+      document.querySelectorAll('.cube-face').forEach((el) => {
+        const faceId = el.dataset.face;
+
+        el.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          setFaceColor(faceId, 'gray');
+        });
+
+        el.addEventListener('mouseenter', () => {
+          if (!isDragging) setFaceHover(faceId, true);
+        });
+        el.addEventListener('mouseleave', () => setFaceHover(faceId, false));
+      });
+
+      /* =========================================================
+         3. MATEMÁTICA DE QUATÉRNIONS PARA ROTAÇÃO 3D FLUIDA
+         ========================================================= */
+      function qNormalize(q) {
+        const len = Math.hypot(q.x, q.y, q.z, q.w) || 1;
+        return { x: q.x / len, y: q.y / len, z: q.z / len, w: q.w / len };
+      }
+
+      function qMultiply(a, b) {
+        return {
+          w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+          x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+          y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+          z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+        };
+      }
+
+      function qFromAxisAngle(ax, ay, az, angleRad) {
+        const half = angleRad / 2;
+        const s = Math.sin(half);
+        return qNormalize({ x: ax * s, y: ay * s, z: az * s, w: Math.cos(half) });
+      }
+
+      function qSlerp(a, b, t) {
+        let dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+        let b2 = { ...b };
+        if (dot < 0) {
+          dot = -dot;
+          b2 = { x: -b.x, y: -b.y, z: -b.z, w: -b.w };
+        }
+        if (dot > 0.9995) {
+          return qNormalize({
+            x: a.x + t * (b2.x - a.x),
+            y: a.y + t * (b2.y - a.y),
+            z: a.z + t * (b2.z - a.z),
+            w: a.w + t * (b2.w - a.w)
+          });
+        }
+        const theta0 = Math.acos(dot);
+        const theta = theta0 * t;
+        const sinTheta = Math.sin(theta);
+        const sinTheta0 = Math.sin(theta0);
+        const s0 = Math.cos(theta) - dot * sinTheta / sinTheta0;
+        const s1 = sinTheta / sinTheta0;
+        return {
+          x: s0 * a.x + s1 * b2.x,
+          y: s0 * a.y + s1 * b2.y,
+          z: s0 * a.z + s1 * b2.z,
+          w: s0 * a.w + s1 * b2.w
+        };
+      }
+
+      /**
+       * Converte um quatérnion para CSS matrix3d(...) (column-major).
+       */
+      function qToMatrix3d(q) {
+        const { x, y, z, w } = q;
+        const xx = x * x, yy = y * y, zz = z * z;
+        const xy = x * y, xz = x * z, yz = y * z;
+        const wx = w * x, wy = w * y, wz = w * z;
+
+        const m11 = 1 - 2 * (yy + zz);
+        const m12 = 2 * (xy + wz);
+        const m13 = 2 * (xz - wy);
+
+        const m21 = 2 * (xy - wz);
+        const m22 = 1 - 2 * (xx + zz);
+        const m23 = 2 * (yz + wx);
+
+        const m31 = 2 * (xz + wy);
+        const m32 = 2 * (yz - wx);
+        const m33 = 1 - 2 * (xx + yy);
+
+        return `matrix3d(${m11.toFixed(6)},${m12.toFixed(6)},${m13.toFixed(6)},0,${m21.toFixed(6)},${m22.toFixed(6)},${m23.toFixed(6)},0,${m31.toFixed(6)},${m32.toFixed(6)},${m33.toFixed(6)},0,0,0,0,1)`;
+      }
+
+      // Ângulo inicial isométrico agradável mostrando F1 (frente), F4 (direita) e F6 (topo)
+      const INITIAL_QUAT = qNormalize(
+        qMultiply(
+          qFromAxisAngle(1, 0, 0, -24 * Math.PI / 180),
+          qFromAxisAngle(0, 1, 0, -32 * Math.PI / 180)
+        )
+      );
+
+      let currentQuat = { ...INITIAL_QUAT };
+      let animFrameId = null;
+
+      const cubeEl = document.getElementById('cube-3d');
+      const stageEl = document.getElementById('cube-stage');
+
+      function renderCube() {
+        cubeEl.style.transform = qToMatrix3d(currentQuat);
+      }
+
+      /**
+       * Anima suavemente o cubo de sua orientação atual até o quatérnion alvo.
+       */
+      function animateToQuat(targetQuat, durationMs = 260) {
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+        const startQuat = { ...currentQuat };
+        const startTime = performance.now();
+
+        function step(now) {
+          const elapsed = now - startTime;
+          const t = Math.min(1, elapsed / durationMs);
+          // Ease out cubic
+          const eased = 1 - Math.pow(1 - t, 3);
+          currentQuat = qSlerp(startQuat, targetQuat, eased);
+          renderCube();
+          if (t < 1) {
+            animFrameId = requestAnimationFrame(step);
+          } else {
+            animFrameId = null;
+          }
+        }
+        animFrameId = requestAnimationFrame(step);
+      }
+
+      function rotateBy90(axisX, axisY, angleDeg) {
+        const delta = qFromAxisAngle(axisX, axisY, 0, angleDeg * Math.PI / 180);
+        const target = qNormalize(qMultiply(delta, currentQuat));
+        animateToQuat(target, 260);
+      }
+
+      /* =========================================================
+         4. INTERAÇÃO DE ARRASTO E CLIQUE NO CUBO 3D
+         ========================================================= */
+      let isDragging = false;
+      let pointerId = null;
+      let startX = 0;
+      let startY = 0;
+      let lastX = 0;
+      let lastY = 0;
+      let totalMove = 0;
+      let downFaceId = null;
+
+      const DRAG_THRESHOLD_PX = 6; // Menor que 6px = clique; >= 6px = arrasto
+      const ROTATE_SENSITIVITY = 0.0085;
+
+      stageEl.addEventListener('pointerdown', (e) => {
+        // Ignora botão direito (usado para limpar face)
+        if (e.button === 2) return;
+
+        if (animFrameId) {
+          cancelAnimationFrame(animFrameId);
+          animFrameId = null;
+        }
+
+        isDragging = true;
+        pointerId = e.pointerId;
+        startX = lastX = e.clientX;
+        startY = lastY = e.clientY;
+        totalMove = 0;
+
+        const faceEl = e.target.closest('.cube-face');
+        downFaceId = faceEl ? faceEl.dataset.face : null;
+
+        stageEl.setPointerCapture(pointerId);
+      });
+
+      stageEl.addEventListener('pointermove', (e) => {
+        if (!isDragging || e.pointerId !== pointerId) return;
+
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+
+        totalMove += Math.hypot(dx, dy);
+
+        // Rotação intuitiva em espaço de tela (sem inversão de eixos)
+        if (dx !== 0 || dy !== 0) {
+          const qY = qFromAxisAngle(0, 1, 0, dx * ROTATE_SENSITIVITY);
+          const qX = qFromAxisAngle(1, 0, 0, -dy * ROTATE_SENSITIVITY);
+          currentQuat = qNormalize(qMultiply(qY, qMultiply(qX, currentQuat)));
+          renderCube();
+        }
+      });
+
+      function endDrag(e) {
+        if (!isDragging || e.pointerId !== pointerId) return;
+        isDragging = false;
+
+        try {
+          stageEl.releasePointerCapture(pointerId);
+        } catch (_) {}
+
+        // Só pinta a face se o deslocamento for menor que 6px (clique limpo)
+        if (totalMove < DRAG_THRESHOLD_PX && downFaceId) {
+          handleFaceClick(downFaceId);
+        }
+
+        pointerId = null;
+        downFaceId = null;
+      }
+
+      stageEl.addEventListener('pointerup', endDrag);
+      stageEl.addEventListener('pointercancel', endDrag);
+
+      /* =========================================================
+         5. BOTÕES AUXILIARES E ATALHOS DE TECLADO
+         ========================================================= */
+      document.getElementById('rot-left').addEventListener('click', () => rotateBy90(0, 1, -90));
+      document.getElementById('rot-right').addEventListener('click', () => rotateBy90(0, 1, 90));
+      document.getElementById('rot-up').addEventListener('click', () => rotateBy90(1, 0, 90));
+      document.getElementById('rot-down').addEventListener('click', () => rotateBy90(1, 0, -90));
+      document.getElementById('btn-reset-pos').addEventListener('click', () => animateToQuat(INITIAL_QUAT, 320));
+
+      window.addEventListener('keydown', (e) => {
+        // Evita conflito se o usuário estiver digitando em algum input
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+        const key = e.key.toLowerCase();
+
+        if (key === 'b' || key === '1') {
+          selectBrush('white');
+        } else if (key === 'p' || key === '2') {
+          selectBrush('black');
+        } else if (key === 'v' || key === '3') {
+          selectBrush('red');
+        } else if (key === 'c' || key === '0') {
+          selectBrush('gray');
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          rotateBy90(0, 1, -90);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          rotateBy90(0, 1, 90);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          rotateBy90(1, 0, 90);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          rotateBy90(1, 0, -90);
+        }
+      });
+
+      // Renderização inicial
+      updateToolbarUI();
+      renderCube();
+    })();
+  </script>
+</body>
+</html>
